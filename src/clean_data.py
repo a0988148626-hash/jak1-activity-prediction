@@ -17,6 +17,7 @@ import pandas as pd
 from rdkit import Chem
 from rdkit import RDLogger
 from rdkit.Chem.Scaffolds import MurckoScaffold
+from scaffold_split import scaffold_split
 
 RDLogger.DisableLog("rdApp.*")
 
@@ -117,46 +118,35 @@ def load_bindingdb():
     return pd.DataFrame(rows)
 
 
-def scaffold_split(mol_df, seed=42, frac_train=0.8, frac_val=0.1):
-    import random
-    scaffold_to_indices = {}
-    for idx, scaf in mol_df["scaffold"].items():
-        scaffold_to_indices.setdefault(scaf, []).append(idx)
-    groups = list(scaffold_to_indices.values())
-    rng = random.Random(seed)
-    rng.shuffle(groups)
-    groups.sort(key=len, reverse=True)
-    n_total = len(mol_df)
-    n_train_target = int(frac_train * n_total)
-    n_val_target = int(frac_val * n_total)
-    train_idx, val_idx, test_idx = [], [], []
-    for g in groups:
-        if len(train_idx) + len(g) <= n_train_target or (not val_idx and not test_idx and len(train_idx) < n_train_target):
-            train_idx.extend(g)
-        elif len(val_idx) + len(g) <= n_val_target:
-            val_idx.extend(g)
-        else:
-            test_idx.extend(g)
-    split = pd.Series(index=mol_df.index, dtype=object)
-    split.loc[train_idx] = "train"
-    split.loc[val_idx] = "val"
-    split.loc[test_idx] = "test"
-    return split
-
-
 def main():
     chembl = load_chembl()
     bindingdb = load_bindingdb()
     long_df = pd.concat([chembl, bindingdb], ignore_index=True)
     long_df.to_csv(f"{OUT_DIR}/jak1_measurements_long.csv", index=False)
 
-    agg = long_df.groupby("inchikey").agg(
+    # Two-stage aggregation instead of a flat median over every raw record:
+    # 1) collapse repeat measurements within the SAME assay (inchikey, assay_id)
+    #    to that assay's mean, so an assay that happens to report many
+    #    near-duplicate points doesn't dominate the molecule's final value
+    #    just by volume.
+    # 2) take the median of those per-assay values across assays/sources.
+    # This weights "how many independent assays agree" rather than "how many
+    # raw rows exist", which is the more defensible heterogeneity handling.
+    per_assay = long_df.groupby(["inchikey", "assay_id"]).agg(
         canonical_smiles=("canonical_smiles", "first"),
-        pActivity=("pvalue", "median"),
-        pActivity_std=("pvalue", "std"),
-        n_measurements=("pvalue", "count"),
+        assay_pvalue=("pvalue", "mean"),
+        source=("source", "first"),
+    ).reset_index()
+
+    agg = per_assay.groupby("inchikey").agg(
+        canonical_smiles=("canonical_smiles", "first"),
+        pActivity=("assay_pvalue", "median"),
+        pActivity_std=("assay_pvalue", "std"),
+        n_assays=("assay_pvalue", "count"),
         sources=("source", lambda s: "+".join(sorted(set(s)))),
     ).reset_index()
+    n_measurements = long_df.groupby("inchikey").size().rename("n_measurements")
+    agg = agg.merge(n_measurements, on="inchikey")
 
     agg["scaffold"] = agg["canonical_smiles"].apply(murcko_scaffold)
     agg = agg[agg["scaffold"].notna()].reset_index(drop=True)
@@ -169,10 +159,12 @@ def main():
     print(agg["sources"].value_counts(), file=sys.stderr)
     print(agg["split"].value_counts(), file=sys.stderr)
     print(agg["pActivity"].describe(), file=sys.stderr)
-    n_multi = (agg["n_measurements"] > 1).sum()
-    print(f"Molecules with >1 measurement: {n_multi} ({n_multi/len(agg)*100:.1f}%)", file=sys.stderr)
-    high_std = agg[(agg["n_measurements"] > 1) & (agg["pActivity_std"] > 1.0)]
-    print(f"Molecules with std(pActivity) > 1.0 log unit across replicates: {len(high_std)}", file=sys.stderr)
+    n_multi_assay = (agg["n_assays"] > 1).sum()
+    n_multi_record = (agg["n_measurements"] > 1).sum()
+    print(f"Molecules with >1 independent assay: {n_multi_assay} ({n_multi_assay/len(agg)*100:.1f}%)", file=sys.stderr)
+    print(f"Molecules with >1 raw measurement (any assay): {n_multi_record} ({n_multi_record/len(agg)*100:.1f}%)", file=sys.stderr)
+    high_std = agg[(agg["n_assays"] > 1) & (agg["pActivity_std"] > 1.0)]
+    print(f"Molecules with std(pActivity) > 1.0 log unit across independent assays: {len(high_std)}", file=sys.stderr)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,16 @@
+{
+  "n_test": 711,
+  "rf_tree_std_vs_abs_error": {
+    "pearson_r": 0.45094889049974457,
+    "pearson_p": 6.582311843736874e-37,
+    "spearman_rho": 0.49648000377269985
+  },
+  "tanimoto_nn_distance_vs_abs_error": {
+    "pearson_r": 0.32005067892607225,
+    "pearson_p": 2.129866251107619e-18,
+    "spearman_rho": 0.26183558174339433
+  },
+  "nn_distance_quartile_cutoff": 0.3033008658008658,
+  "mae_in_domain_q1_q3": 0.3923608786505622,
+  "mae_outside_domain_q4": 0.6959296539399601
+}
