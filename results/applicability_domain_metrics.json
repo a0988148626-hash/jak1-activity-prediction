@@ -1,16 +1,16 @@
 {
-  "n_test": 1214,
+  "n_test": 1231,
   "rf_tree_std_vs_abs_error": {
-    "pearson_r": 0.4894956726472421,
-    "pearson_p": 3.7901687084746115e-74,
-    "spearman_rho": 0.48511678709521483
+    "pearson_r": 0.4825347824818001,
+    "pearson_p": 8.607417928991634e-73,
+    "spearman_rho": 0.4857536103152465
   },
   "tanimoto_nn_distance_vs_abs_error": {
-    "pearson_r": 0.28212830804755273,
-    "pearson_p": 1.192531815322026e-23,
-    "spearman_rho": 0.234635204602324
+    "pearson_r": 0.32590071486581157,
+    "pearson_p": 7.497199275408896e-32,
+    "spearman_rho": 0.2772980915587673
   },
-  "nn_distance_quartile_cutoff": 0.29299831791421366,
-  "mae_in_domain_q1_q3": 0.38943120995968333,
-  "mae_outside_domain_q4": 0.6936097425787952
+  "nn_distance_quartile_cutoff": 0.29877593670697117,
+  "mae_in_domain_q1_q3": 0.39302903129835876,
+  "mae_outside_domain_q4": 0.7008248822904584
 }
