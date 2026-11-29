@@ -95,7 +95,7 @@ def bindingdb_affinity_to_p(affinity_type, affinity_str):
 
 
 def load_bindingdb():
-    df = pd.read_csv(f"{RAW_DIR}/bindingdb_jak1_partial.csv")
+    df = pd.read_csv(f"{RAW_DIR}/bindingdb_jak1_full.csv")
     n0 = len(df)
     rows = []
     for _, r in df.iterrows():
