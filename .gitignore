@@ -2,3 +2,5 @@ __pycache__/
 *.pyc
 .ipynb_checkpoints/
 data/raw/chembl_inchi_pages/
+data/raw/selectivity_pages/
+data/raw/selectivity_inchi_pages/
