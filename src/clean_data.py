@@ -39,6 +39,30 @@ def canonicalize(smiles):
     return canon_smiles, inchikey
 
 
+def canonicalize_from_inchi(inchi):
+    if not isinstance(inchi, str) or not inchi:
+        return None, None
+    mol = Chem.MolFromInchi(inchi)
+    if mol is None:
+        return None, None
+    try:
+        inchikey = Chem.MolToInchiKey(mol)
+    except Exception:
+        return None, None
+    return Chem.MolToSmiles(mol), inchikey
+
+
+def load_recovered_inchi():
+    """Molecules whose activity-endpoint SMILES failed to parse (see README:
+    a legacy ChEMBL SMILES-serialization bug), recovered via their
+    standard_inchi from ChEMBL's /molecule.json endpoint instead."""
+    try:
+        df = pd.read_csv(f"{RAW_DIR}/chembl_recovered_inchi.csv")
+    except FileNotFoundError:
+        return {}
+    return {row["molecule_chembl_id"]: row["standard_inchi"] for _, row in df.iterrows()}
+
+
 def murcko_scaffold(smiles):
     mol = Chem.MolFromSmiles(smiles)
     if mol is None:
@@ -61,11 +85,17 @@ def load_chembl():
     # Only keep exact (non-censored) measurements, consistent with pChEMBL's own definition.
     df = df[df["standard_relation"] == "="].copy()
     df = df[df["pchembl_value"].notna()].copy()
+    recovered_inchi = load_recovered_inchi()
     rows = []
+    n_recovered = 0
     for _, r in df.iterrows():
         canon, inchikey = canonicalize(r["canonical_smiles"])
         if canon is None:
-            continue
+            inchi = recovered_inchi.get(r["molecule_chembl_id"])
+            canon, inchikey = canonicalize_from_inchi(inchi)
+            if canon is None:
+                continue
+            n_recovered += 1
         rows.append({
             "inchikey": inchikey,
             "canonical_smiles": canon,
@@ -75,7 +105,8 @@ def load_chembl():
             "source_id": r["molecule_chembl_id"],
             "assay_id": r["assay_chembl_id"],
         })
-    print(f"ChEMBL: {n0} raw rows -> {len(df)} after filtering -> {len(rows)} with parseable SMILES", file=sys.stderr)
+    print(f"ChEMBL: {n0} raw rows -> {len(df)} after filtering -> {len(rows)} with parseable structure "
+          f"({n_recovered} recovered via InChI reconstruction)", file=sys.stderr)
     return pd.DataFrame(rows)
 
 
