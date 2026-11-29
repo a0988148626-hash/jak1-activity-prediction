@@ -30,7 +30,7 @@ RESULTS_PATH = "results/cross_validated_metrics.json"
 N_SEEDS = 5
 SEEDS = [42, 1, 7, 123, 2024]
 TUNING_SEED = 42
-N_TUNING_ITERS = 12
+N_TUNING_ITERS = 8
 
 
 def morgan_fp(smiles, radius=2, n_bits=2048):
@@ -52,8 +52,8 @@ def evaluate(y_true, y_pred):
 
 def tune_rf(X_train, y_train, X_val, y_val, n_iter=N_TUNING_ITERS):
     space = {
-        "n_estimators": [300, 500, 800],
-        "max_depth": [None, 20, 30, 40],
+        "n_estimators": [300, 500],
+        "max_depth": [20, 30, 40],
         "min_samples_leaf": [1, 2, 4],
         "max_features": ["sqrt", 0.3, 0.5],
     }
