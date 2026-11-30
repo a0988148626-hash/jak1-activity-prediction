@@ -13,7 +13,7 @@ different and much earlier step in the drug development pipeline than
 anything a clinician would use directly.
 
 All numbers below were produced by actually running the code in this repo
-(2026-11-28 to 2026-11-29), not estimated.
+(2026-11-28 to 2026-11-30), not estimated.
 
 ## Data sources and license
 
@@ -21,6 +21,7 @@ All numbers below were produced by actually running the code in this repo
 |---|---|---|---|
 | [ChEMBL REST API](https://www.ebi.ac.uk/chembl/api/data/activity.json) | All CHEMBL2835 (JAK1) activities with a non-null `pchembl_value` | **15,007** (verified exact match against the API's own `total_count`) | CC BY-SA 3.0 |
 | [BindingDB REST API](https://www.bindingdb.org/rest/getLigandsByUniprots) | JAK1 (UniProt P23458) ligand affinities (IC50/Ki/EC50/Kd) | **19,167 unique records** (19,586 raw, 419 exact duplicates removed) — complete, verified against the live API's own count | Mixed: curated BindingDB entries are CC BY 4.0; entries imported from ChEMBL (identifiable via shared `doi`/source metadata) remain CC BY-SA 3.0 |
+| [ChEMBL REST API](https://www.ebi.ac.uk/chembl/api/data/activity.json) | CHEMBL2971 (JAK2), CHEMBL2148 (JAK3), CHEMBL3553 (TYK2) activities with a non-null `pchembl_value`, for the selectivity model (below) | **18,070 / 10,824 / 10,612** (each verified exact match against the API's own `total_count`) | CC BY-SA 3.0 |
 
 Because this dataset mixes CC BY-SA 3.0 and CC BY 4.0 sources, **any
 redistribution of the derived dataset in this repo must be under CC BY-SA
@@ -59,6 +60,13 @@ verified **19,586** affinity records from the live API, deduplicated to
 **19,167**, and opened a PR with the full file
 (`data/raw/bindingdb_jak1_full.csv`), which was reviewed and merged.
 `src/clean_data.py` now reads the full file.
+
+The JAK2/JAK3/TYK2 fetch (for the selectivity model, below) hit the same
+proxy through a different failure mode: `limit=1000` pages timed out far
+more often than earlier in the session, so `limit=500` sub-pages were used
+instead, which succeeded reliably. All 39,506 raw activity records across
+the three targets were still verified by unique `activity_id` count against
+each target's own `total_count` before cleaning.
 
 ## Data cleaning pipeline (`src/clean_data.py`)
 
@@ -179,6 +187,62 @@ or with no close structural neighbor in the training set should be trusted
 much less than the headline R² suggests. Per-molecule values are in
 `data/processed/applicability_domain_test.csv`.
 
+### Selectivity model (`src/clean_selectivity.py`, `src/train_selectivity.py`)
+
+JAK1 is highly homologous to its sibling kinases JAK2, JAK3 and TYK2, so a
+JAK1-only potency model says nothing about *selectivity* — the property that
+actually matters for safety (it's why selective JAK1 inhibitors like
+upadacitinib were developed over pan-JAK inhibitors). To address this,
+ChEMBL activity data for all three off-targets was fetched, cleaned and
+modeled with the exact same pipeline as JAK1 (same filtering, same
+two-stage assay aggregation, same InChI-recovery for the same legacy
+SMILES bug, same Bemis-Murcko scaffold split, same RF/Morgan-fingerprint
+recipe — one independent model per kinase, not a shared multi-task
+encoder):
+
+| Target | Molecules | Test R² | Test RMSE | Test MAE | Overlap with JAK1 dataset |
+|---|---|---|---|---|---|
+| JAK1 | 12,299 | 0.715 | 0.719 | 0.484 | — |
+| JAK2 | 12,680 | 0.683 | 0.755 | 0.537 | 8,547 (67.4%) |
+| JAK3 | 7,457 | 0.570 | 0.812 | 0.583 | 4,156 (55.7%) |
+| TYK2 | 6,152 | 0.613 | 0.767 | 0.550 | 3,579 (58.2%) |
+
+(These are single untuned-split RF numbers, matching the "single scaffold
+split" JAK1 row above, not the repeated-CV numbers — no repeated-CV/tuning
+pass was run for the off-target models, to keep this follow-up
+proportionate. JAK2/JAK3/TYK2 all score lower than JAK1, most likely because
+pulling pure `pchembl_value__isnull=false` ChEMBL data (no BindingDB
+merge, unlike JAK1) with no manual tuning leaves them with a noisier,
+smaller, or less-aggregated dataset.)
+
+A **selectivity index** (pActivity_JAK1 − pActivity_X) was then evaluated on
+every molecule in kinase X's held-out *test* split that also has measured
+JAK1 data — i.e. the off-target side of each comparison is always genuinely
+out-of-sample:
+
+| Comparison | Overlap test molecules | Pearson r (measured vs. predicted index) | Spearman ρ | MAE |
+|---|---|---|---|---|
+| JAK1 − JAK2 | 758 | 0.648 | 0.705 | 0.450 |
+| JAK1 − JAK3 | 391 | 0.756 | 0.773 | 0.604 |
+| JAK1 − TYK2 | 363 | 0.811 | 0.813 | 0.569 |
+
+The selectivity index correlates moderately-to-strongly with measured
+values (strongest for TYK2, weakest for JAK2 — consistent with JAK2 being
+the closest sequence/pocket match to JAK1 among the three, which also makes
+their *selectivity* signal the noisiest and hardest to resolve from Morgan
+fingerprints alone). **Important caveat on this evaluation, stated plainly**:
+only the off-target kinase's prediction is guaranteed held-out here. The
+JAK1 side reuses the JAK1 model's prediction for whatever molecule is being
+scored, and that molecule was not necessarily excluded from JAK1's own
+training set (JAK1 and the off-targets were scaffold-split independently of
+each other). So this measures "how well the index reproduces measured
+values when at least one side is genuinely out-of-sample", not a fully
+double-blind selectivity prediction — a real difference, not a rounding
+error, and the honest reason this section doesn't claim more than it does.
+
+Per-target model metrics and the selectivity-index evaluation are in
+`results/selectivity_metrics.json`.
+
 ### Reproducing
 
 ```bash
@@ -188,6 +252,8 @@ python src/train_baseline.py       # -> results/baseline_metrics.json
 python src/train_gnn.py            # -> results/gnn_metrics.json (CPU, ~3-5 min)
 python src/cross_validate.py       # -> results/cross_validated_metrics.json (CPU, ~5-10 min)
 python src/applicability_domain.py # -> results/applicability_domain_metrics.json
+python src/clean_selectivity.py    # -> data/processed/{jak2,jak3,tyk2}_dataset.csv
+python src/train_selectivity.py    # -> results/selectivity_metrics.json (CPU, ~10-15 min)
 ```
 
 `src/clean_data.py` consumes the already-fetched `data/raw/*.csv` files
@@ -202,14 +268,21 @@ needs network access, not this repo).
 
 ## Known limitations
 
-- **No multi-task/selectivity model** (JAK1 only, per the task's scope).
-  JAK1 is highly homologous to JAK2/JAK3/TYK2, so this model says nothing
-  about *selectivity* — a compound predicted as a potent JAK1 inhibitor here
-  could easily also hit JAK2/3/TYK2, which matters a lot for safety (it's
-  exactly why selective JAK1 inhibitors like upadacitinib were developed). A
-  real selectivity model would need to fetch and train on the sibling
-  kinases' data too — a substantially bigger follow-up, intentionally not
-  started here pending a scope decision.
+- **The selectivity models (above) are independent single-task models, not
+  true multi-task learning** — each kinase has its own RF trained only on
+  its own data, not a shared encoder jointly trained across all four (what
+  literature multi-task models like MTATFP/Attentive FP do with this same
+  JAK1/2/3/TYK2 combination). A shared encoder could plausibly do better,
+  especially for JAK3/TYK2's smaller datasets, but is a bigger architectural
+  commitment than this follow-up's scope.
+- **The selectivity-index evaluation is only half-blind** (see the
+  selectivity section above): only the off-target kinase's prediction is
+  guaranteed out-of-sample per molecule, not the JAK1 side. Don't read the
+  reported Pearson/Spearman numbers as a fully prospective selectivity test.
+- **JAK2/JAK3/TYK2 use ChEMBL only, no BindingDB merge** (unlike JAK1),
+  and no repeated-CV/hyperparameter-tuning pass was run for them — both
+  deliberate scope-limiting choices for this follow-up, and likely part of
+  why their test R² is lower than JAK1's.
 - **Assay heterogeneity**: data mixes IC50 (largest share), Ki, EC50, and Kd
   across many different assay protocols and labs. The two-stage
   assay-then-molecule aggregation (above) reduces but doesn't eliminate this;
@@ -229,8 +302,8 @@ needs network access, not this repo).
 ## Repository layout
 
 ```
-data/raw/            Fetched API data (ChEMBL activities, full + partial BindingDB pulls, recovered InChI)
-data/processed/      Cleaned, deduplicated, scaffold-split modeling dataset + AD table
-src/                  Fetch-parsing, cleaning, training, CV, and AD scripts
+data/raw/            Fetched API data (ChEMBL activities for JAK1/JAK2/JAK3/TYK2, full + partial BindingDB pulls, recovered InChI)
+data/processed/      Cleaned, deduplicated, scaffold-split modeling datasets (one per kinase) + AD table
+src/                  Fetch-parsing, cleaning, training, CV, AD, and selectivity scripts
 results/              Model evaluation metrics (JSON)
 ```
