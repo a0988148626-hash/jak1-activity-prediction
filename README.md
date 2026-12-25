@@ -166,8 +166,10 @@ Fingerprint models modestly outperform the GNN here, consistent with the
 cheminformatics literature for datasets of this size: GNNs typically need
 tens of thousands of molecules, or multi-task pretraining across
 JAK1/2/3/TYK2 (what MTATFP/Attentive FP uses JAK1+JAK2+JAK3+TYK2 data for),
-before reliably beating fingerprint baselines. No multi-task setup was
-attempted here — this is a JAK1-only model by design (see Limitations).
+before reliably beating fingerprint baselines. No such multi-task GNN
+pretraining was attempted here — JAK2/JAK3/TYK2 data is used below for a
+selectivity model, but as independent single-task RF models, not a shared
+multi-task encoder (see the Selectivity model section and Limitations).
 
 ### Applicability domain / per-prediction confidence (`src/applicability_domain.py`)
 
