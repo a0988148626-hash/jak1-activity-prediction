@@ -20,7 +20,8 @@ for JAK1 Potency and Cross-Kinase Selectivity") covering this work in full
 academic format (Abstract/Introduction/Related Work/Methods/Results/
 Discussion/Limitations/References) is in [`paper/index.html`](paper/index.html)
 ([rendered version](https://a0988148626-hash.github.io/jak1-activity-prediction/paper/)
-via GitHub Pages).
+via GitHub Pages). A Traditional Chinese translation (Word format) is in
+[`paper/JAK1_QSAR_論文_中文版.docx`](paper/JAK1_QSAR_論文_中文版.docx).
 
 ## Data sources and license
 
