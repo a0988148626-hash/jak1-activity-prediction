@@ -15,6 +15,13 @@ anything a clinician would use directly.
 All numbers below were produced by actually running the code in this repo
 (2026-11-28 to 2026-11-30), not estimated.
 
+**Paper**: a preprint-style manuscript ("A Reproducible Baseline QSAR Model
+for JAK1 Potency and Cross-Kinase Selectivity") covering this work in full
+academic format (Abstract/Introduction/Related Work/Methods/Results/
+Discussion/Limitations/References) is in [`paper/index.html`](paper/index.html)
+([rendered version](https://a0988148626-hash.github.io/jak1-activity-prediction/paper/)
+via GitHub Pages).
+
 ## Data sources and license
 
 | Source | What was pulled | Records | License |
