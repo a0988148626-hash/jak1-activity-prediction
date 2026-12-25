@@ -88,6 +88,11 @@ def main():
             pred_jak1 = jak1_rf.predict(X_overlap)
             measured_sel = overlap["jak1_pActivity"].values - overlap["pActivity"].values
             predicted_sel = pred_jak1 - pred_target
+            pd.DataFrame({
+                "inchikey": overlap["inchikey"].values,
+                "measured_selectivity": measured_sel,
+                "predicted_selectivity": predicted_sel,
+            }).to_csv(f"data/processed/selectivity_index_jak1_vs_{name}_doubleblind.csv", index=False)
             pear_r, pear_p = pearsonr(measured_sel, predicted_sel)
             spear_r, spear_p = spearmanr(measured_sel, predicted_sel)
             sel_metrics = {
