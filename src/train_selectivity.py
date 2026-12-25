@@ -1,16 +1,9 @@
 """Train a Random Forest per off-target kinase (JAK2, JAK3, TYK2) on Morgan
 fingerprints, using the same scaffold-split + RF recipe as the JAK1 baseline.
-Then evaluate a derived *selectivity index* (pActivity_JAK1 - pActivity_X)
-on molecules that have measured data for both JAK1 and kinase X.
-
-Important limitation (see README): the JAK1 side of the selectivity index
-uses the JAK1 model's prediction for whatever molecule is being scored. That
-molecule was not necessarily held out of the JAK1 model's own training set
-(JAK1 and the off-target kinases were split independently). Only the
-off-target kinase's prediction is guaranteed held-out for molecules in that
-kinase's own test split. So this evaluates "how well does the selectivity
-index reproduce measured values when at least the off-target side is
-out-of-sample", not a fully double-blind selectivity prediction.
+Then evaluate a derived *selectivity index* (pActivity_JAK1 - pActivity_X) on
+molecules that are held out of BOTH models' training sets simultaneously
+(in JAK1's own test split AND in kinase X's own test split) -- a genuinely
+double-blind evaluation, not just held-out on the off-target side.
 """
 import json
 import numpy as np
@@ -71,6 +64,7 @@ def main():
     print(f"  val: R2={jak1_metrics['val']['r2']:.3f}  test: R2={jak1_metrics['test']['r2']:.3f}")
 
     jak1_lookup = jak1_df.set_index("inchikey")["pActivity"]
+    jak1_test_inchikeys = set(jak1_df[jak1_df["split"] == "test"]["inchikey"])
 
     selectivity_results = {}
     for name in TARGETS:
@@ -82,11 +76,12 @@ def main():
             m = metrics[split]
             print(f"  {split}: R2={m['r2']:.3f} RMSE={m['rmse']:.3f} MAE={m['mae']:.3f} (n={m['n']})")
 
-        # Selectivity index evaluation on this kinase's held-out TEST molecules
-        # that also have measured JAK1 data.
+        # Double-blind selectivity index evaluation: restrict to molecules in
+        # BOTH kinase X's own held-out test split AND JAK1's own held-out test
+        # split, so neither model has seen the molecule during training.
         test_df = df[df["split"] == "test"].copy()
         test_df["jak1_pActivity"] = test_df["inchikey"].map(jak1_lookup)
-        overlap = test_df[test_df["jak1_pActivity"].notna()].copy()
+        overlap = test_df[test_df["inchikey"].isin(jak1_test_inchikeys)].copy()
         if len(overlap) >= 10:
             X_overlap = np.stack([morgan_fp(s) for s in overlap["canonical_smiles"]])
             pred_target = rf.predict(X_overlap)
@@ -102,11 +97,11 @@ def main():
                 "mae": float(mean_absolute_error(measured_sel, predicted_sel)),
                 "rmse": float(np.sqrt(mean_squared_error(measured_sel, predicted_sel))),
             }
-            print(f"  selectivity index (JAK1 - {name.upper()}) on {len(overlap)} overlap test molecules: "
-                  f"pearson_r={pear_r:.3f} MAE={sel_metrics['mae']:.3f}")
+            print(f"  selectivity index (JAK1 - {name.upper()}), double-blind, {len(overlap)} molecules held out "
+                  f"of BOTH test splits: pearson_r={pear_r:.3f} MAE={sel_metrics['mae']:.3f}")
         else:
-            sel_metrics = {"n": int(len(overlap)), "note": "too few overlap molecules for a meaningful correlation"}
-            print(f"  selectivity index: only {len(overlap)} overlap test molecules, skipping correlation")
+            sel_metrics = {"n": int(len(overlap)), "note": "too few double-blind overlap molecules for a meaningful correlation"}
+            print(f"  selectivity index: only {len(overlap)} double-blind overlap molecules, skipping correlation")
         selectivity_results[f"jak1_vs_{name}"] = sel_metrics
 
     results["selectivity_index"] = selectivity_results

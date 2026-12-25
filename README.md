@@ -217,30 +217,31 @@ pulling pure `pchembl_value__isnull=false` ChEMBL data (no BindingDB
 merge, unlike JAK1) with no manual tuning leaves them with a noisier,
 smaller, or less-aggregated dataset.)
 
-A **selectivity index** (pActivity_JAK1 − pActivity_X) was then evaluated on
-every molecule in kinase X's held-out *test* split that also has measured
-JAK1 data — i.e. the off-target side of each comparison is always genuinely
-out-of-sample:
+A **selectivity index** (pActivity_JAK1 − pActivity_X) was then evaluated
+under a genuinely **double-blind** protocol: restricted to molecules that
+fall in kinase X's held-out *test* split **and** in JAK1's own held-out
+*test* split simultaneously, so neither model has seen the molecule during
+training. (An earlier version of this evaluation only guaranteed the
+off-target side was held out, which overstated how blind the comparison
+was — fixed on 2026-12-25; the numbers below are the corrected ones.)
 
-| Comparison | Overlap test molecules | Pearson r (measured vs. predicted index) | Spearman ρ | MAE |
+| Comparison | Double-blind test molecules | Pearson r (measured vs. predicted index) | Spearman ρ | MAE |
 |---|---|---|---|---|
-| JAK1 − JAK2 | 758 | 0.648 | 0.705 | 0.450 |
-| JAK1 − JAK3 | 391 | 0.756 | 0.773 | 0.604 |
-| JAK1 − TYK2 | 363 | 0.811 | 0.813 | 0.569 |
+| JAK1 − JAK2 | 292 | 0.613 | 0.701 | 0.453 |
+| JAK1 − JAK3 | 137 | 0.711 | 0.712 | 0.621 |
+| JAK1 − TYK2 | 120 | 0.814 | 0.823 | 0.555 |
 
 The selectivity index correlates moderately-to-strongly with measured
 values (strongest for TYK2, weakest for JAK2 — consistent with JAK2 being
 the closest sequence/pocket match to JAK1 among the three, which also makes
 their *selectivity* signal the noisiest and hardest to resolve from Morgan
-fingerprints alone). **Important caveat on this evaluation, stated plainly**:
-only the off-target kinase's prediction is guaranteed held-out here. The
-JAK1 side reuses the JAK1 model's prediction for whatever molecule is being
-scored, and that molecule was not necessarily excluded from JAK1's own
-training set (JAK1 and the off-targets were scaffold-split independently of
-each other). So this measures "how well the index reproduces measured
-values when at least one side is genuinely out-of-sample", not a fully
-double-blind selectivity prediction — a real difference, not a rounding
-error, and the honest reason this section doesn't claim more than it does.
+fingerprints alone). **Important caveat, stated plainly**: requiring both
+sides to be simultaneously held out shrinks the evaluation set sharply (from
+over a thousand molecules with any JAK1 data down to 120–292), since each
+kinase's scaffold split was computed independently of JAK1's. These are
+genuinely double-blind numbers now, but on a smaller, less statistically
+powered sample than a non-blind evaluation would give — a real trade-off,
+not a rounding error.
 
 Per-target model metrics and the selectivity-index evaluation are in
 `results/selectivity_metrics.json`.
@@ -277,10 +278,13 @@ needs network access, not this repo).
   JAK1/2/3/TYK2 combination). A shared encoder could plausibly do better,
   especially for JAK3/TYK2's smaller datasets, but is a bigger architectural
   commitment than this follow-up's scope.
-- **The selectivity-index evaluation is only half-blind** (see the
-  selectivity section above): only the off-target kinase's prediction is
-  guaranteed out-of-sample per molecule, not the JAK1 side. Don't read the
-  reported Pearson/Spearman numbers as a fully prospective selectivity test.
+- **The selectivity-index evaluation, while now double-blind, runs on a
+  small sample** (120–292 molecules per comparison; see the selectivity
+  section above) because requiring both JAK1 and the off-target kinase to
+  simultaneously hold the molecule out of training sharply shrinks the
+  usable set. Still not a fully prospective selectivity test — it's an
+  honest retrospective double-blind correlation, not a validated prediction
+  for a truly new compound.
 - **JAK2/JAK3/TYK2 use ChEMBL only, no BindingDB merge** (unlike JAK1),
   and no repeated-CV/hyperparameter-tuning pass was run for them — both
   deliberate scope-limiting choices for this follow-up, and likely part of
